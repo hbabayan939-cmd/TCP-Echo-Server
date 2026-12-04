@@ -1,4 +1,4 @@
-# TCP Server Creator
+# TCP Echo Server
 
 A modular C++17 TCP echo server. It is organized into application, configuration, networking, and protocol tasks so you can extend each part independently.
 
