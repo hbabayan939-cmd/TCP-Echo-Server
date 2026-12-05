@@ -1,5 +1,4 @@
 #include "tcp_creator/app/cli.hpp"
-#include <cstdlib>
 #include <iostream>
 #include <limits>
 #include <stdexcept>
@@ -43,6 +42,9 @@ CliResult parse_arguments(int argc, char* argv[], config::ServerConfig& config) 
             config.worker_count = positive_size(next_value(i, argc, argv, option), option, 256);
         } else if (option == "--queue") {
             config.queue_capacity = positive_size(next_value(i, argc, argv, option), option, 100000);
+        } else if (option == "--max-connections") {
+            config.max_connections = positive_size(
+                next_value(i, argc, argv, option), option, 100000);
         } else if (option == "--idle-timeout") {
             config.idle_timeout_seconds = static_cast<unsigned int>(positive_size(
                 next_value(i, argc, argv, option), option, 86400));
@@ -62,7 +64,8 @@ CliResult parse_arguments(int argc, char* argv[], config::ServerConfig& config) 
 void print_usage(const char* program_name) {
     std::cout << "Usage: " << program_name
               << " [--host ADDRESS] [--port PORT] [--workers N] [--queue N]\n"
-              << "       [--idle-timeout SECONDS] [--connection-timeout SECONDS] [--max-bytes N]\n"
+              << "       [--max-connections N] [--idle-timeout SECONDS]\n"
+              << "       [--connection-timeout SECONDS] [--max-bytes N]\n"
               << "Start a bounded TCP echo server (defaults: 127.0.0.1:5050).\n";
 }
 

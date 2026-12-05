@@ -9,6 +9,7 @@ RUN cmake -S . -B build -DCMAKE_BUILD_TYPE=Release \
 FROM debian:bookworm-slim
 WORKDIR /app
 COPY --from=build /app/build/tcp-server /usr/local/bin/tcp-server
+USER 10001:10001
 EXPOSE 5050
 ENTRYPOINT ["tcp-server"]
 CMD ["--host", "0.0.0.0"]
