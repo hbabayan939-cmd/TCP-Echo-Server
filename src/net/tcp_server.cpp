@@ -1,7 +1,6 @@
 #include "tcp_creator/net/tcp_server.hpp"
 #include "tcp_creator/protocol/echo_protocol.hpp"
 
-#include <arpa/inet.h>
 #include <netdb.h>
 #include <sys/socket.h>
 #include <sys/time.h>
@@ -80,6 +79,7 @@ class ClientPool {
 public:
     explicit ClientPool(const config::ServerConfig& config)
         : queue_capacity_(config.queue_capacity),
+          max_connections_(config.max_connections),
           idle_timeout_seconds_(config.idle_timeout_seconds),
           max_connection_seconds_(config.max_connection_seconds),
           max_bytes_per_client_(config.max_bytes_per_client) {
@@ -97,11 +97,15 @@ public:
     ClientPool(const ClientPool&) = delete;
     ClientPool& operator=(const ClientPool&) = delete;
 
-    bool enqueue(int client_fd) {
+    bool try_add_connection(int client_fd) {
         {
             std::lock_guard<std::mutex> lock(mutex_);
-            if (stopping_ || queue_.size() >= queue_capacity_) return false;
+            if (stopping_ || connection_limit_reached_locked() ||
+                queue_.size() >= queue_capacity_) {
+                return false;
+            }
             queue_.push_back(client_fd);
+            ++connection_count_;
         }
         condition_.notify_one();
         return true;
@@ -113,6 +117,7 @@ public:
             if (stopping_) return;
             stopping_ = true;
             for (const int client_fd : queue_) close(client_fd);
+            connection_count_ -= queue_.size();
             queue_.clear();
         }
         condition_.notify_all();
@@ -122,6 +127,10 @@ public:
     }
 
 private:
+    bool connection_limit_reached_locked() const {
+        return connection_count_ >= max_connections_;
+    }
+
     void worker_loop() {
         while (true) {
             int client_fd = -1;
@@ -140,10 +149,16 @@ private:
                 std::cerr << "Client error: " << error.what() << '\n';
             }
             close(client_fd);
+            {
+                std::lock_guard<std::mutex> lock(mutex_);
+                --connection_count_;
+            }
         }
     }
 
     const std::size_t queue_capacity_;
+    const std::size_t max_connections_;
+    std::size_t connection_count_ = 0;
     const unsigned int idle_timeout_seconds_;
     const unsigned int max_connection_seconds_;
     const std::size_t max_bytes_per_client_;
@@ -174,7 +189,9 @@ void TcpServer::run() {
     ClientPool clients(config_);
     const int listener = create_listener(config_);
     std::cout << "Listening on " << config_.host << ':' << config_.port
-              << " with " << config_.worker_count << " workers (press Ctrl+C to stop)\n";
+              << " with " << config_.worker_count << " workers, "
+              << config_.queue_capacity << " queued slots, and a "
+              << config_.max_connections << " connection limit (press Ctrl+C to stop)\n";
 
     while (running != 0) {
         const int client_fd = accept(listener, nullptr, nullptr);
@@ -186,11 +203,11 @@ void TcpServer::run() {
             continue;
         }
 
-        if (!clients.enqueue(client_fd)) close(client_fd);
+        if (!clients.try_add_connection(client_fd)) close(client_fd);
     }
     close(listener);
     clients.stop();
     std::cout << "Server stopped.\n";
 }
 
-}
+}  // namespace tcp_creator::net

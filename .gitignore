@@ -14,3 +14,10 @@
 .DS_Store
 Thumbs.db
 
+
+# Local build and diagnostic output
+/compile_commands.json
+/CMakeUserPresets.json
+*.log
+core
+core.*

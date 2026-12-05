@@ -38,7 +38,7 @@ cmake --build build --parallel
 ./build/tcp-server
 ```
 
-Defaults: `127.0.0.1:5050`, 8 workers, 64 pending connections, 30-second I/O idle timeout, 120-second total connection lifetime, and 1 MiB maximum echoed data per connection.
+Defaults: `127.0.0.1:5050`, 8 workers, 64 queued connections, 72 total admitted connections, 30-second I/O idle timeout, 120-second total connection lifetime, and 1 MiB maximum echoed data per connection.
 
 ### Connect and exchange bytes
 
@@ -62,6 +62,7 @@ printf 'hello over TCP\n' | nc 127.0.0.1 5050
   --port 5050 \
   --workers 8 \
   --queue 64 \
+  --max-connections 72 \
   --idle-timeout 30 \
   --connection-timeout 120 \
   --max-bytes 1048576
@@ -72,7 +73,8 @@ printf 'hello over TCP\n' | nc 127.0.0.1 5050
 | `--host ADDRESS` | `127.0.0.1` | Address/name resolved by the OS | Local-only by default; `0.0.0.0` binds all IPv4 interfaces |
 | `--port PORT` | `5050` | 1–65535 | TCP listening port |
 | `--workers N` | `8` | 1–256 | Maximum clients actively handled at once |
-| `--queue N` | `64` | 1–100000 | Pending accepted connections; new clients are closed when full |
+| `--queue N` | `64` | 1–100000 | Maximum sockets waiting for a worker |
+| `--max-connections N` | `72` | 1–100000 | Maximum application-accepted sockets, queued plus active; new clients are closed at the limit |
 | `--idle-timeout SECONDS` | `30` | 1–86400 | Maximum wait for read/write progress |
 | `--connection-timeout SECONDS` | `120` | 1–86400 | Hard lifetime from when a worker begins handling a client |
 | `--max-bytes N` | `1048576` | 1–1073741824 | Maximum bytes echoed to one client |
@@ -87,7 +89,7 @@ For complete help from the executable:
 
 1. **Startup and configuration.** `main.cpp` creates `ServerConfig`, then the CLI parser applies any overrides. Invalid numeric values and unknown options cause an error and a nonzero exit.
 2. **Listening socket.** The networking layer resolves the configured host and port, creates a stream socket, binds it, and calls `listen()`. It then waits in `accept()` for clients.
-3. **Bounded admission.** Each accepted socket is added to a fixed-size queue. A fixed worker pool consumes that queue. If the queue is full, the accepted socket is immediately closed; the server does not spawn unlimited threads. At defaults, at most 8 clients are active plus 64 waiting.
+3. **Bounded admission.** Each accepted socket is added to a fixed-size queue. A fixed worker pool consumes that queue. The connection-limit function counts accepted sockets in both the queue and workers. If `--max-connections` or `--queue` is full, the accepted socket is immediately closed; the server does not spawn unlimited threads. At defaults, up to 72 sockets are admitted: 8 active and up to 64 waiting.
 4. **Echo protocol.** A worker reads up to 4 KiB at a time and writes those same bytes back. It does not build a whole-message buffer. TCP is a **byte stream**: one send can arrive through multiple reads, and multiple sends can be combined in one read. This echo handler does not interpret lines, packets, or application messages.
 5. **Limits and cleanup.** The protocol waits for socket readiness with idle and hard deadlines. A connection closes when the peer disconnects, an I/O deadline expires, or the byte cap is reached. SIGINT/SIGTERM stops accepting, closes queued sockets, and joins workers after active connections finish or time out.
 
@@ -139,7 +141,7 @@ Use short limits on your local instance to observe cleanup without generating lo
   --connection-timeout 8 --max-bytes 16
 ```
 
-Connect with `nc 127.0.0.1 5051`, then leave it idle to observe timeout cleanup. Send more than 16 bytes to see the byte cap close the connection. With one worker and one queue slot, a second waiting client demonstrates bounded admission. Stop the server with Ctrl+C.
+Connect with `nc 127.0.0.1 5051`, then leave it idle to observe timeout cleanup. Send more than 16 bytes to see the byte cap close the connection. With one worker, one queue slot, and `--max-connections 2`, a third client demonstrates the connection cap. Stop the server with Ctrl+C.
 
 ### D. Inspect plaintext in a lab
 
@@ -160,7 +162,8 @@ This server **does not speak HTTP**: it has no request parser, routes, cookies, 
 ### What the current controls do
 
 - **Loopback bind default:** other machines cannot connect unless the bind address is changed and the host/network permits access.
-- **Bounded workers and queue:** limits concurrent work and pending accepted clients.
+- **Connection limit:** `--max-connections` caps all accepted clients across the queue and workers.
+- **Bounded workers and queue:** limits active work and pending accepted clients independently.
 - **Idle timeout:** frees workers when a client stops making read/write progress.
 - **Hard connection lifetime:** prevents a slow client from keeping a worker forever by sending occasional bytes. The lifetime starts when a worker begins handling the connection; queued sockets are separately bounded by the queue capacity.
 - **Byte limit and fixed buffer:** cap per-client echo work and avoid storing an unbounded request body.
@@ -177,7 +180,7 @@ Keep the server on loopback for local practice. If you bind to `0.0.0.0`, do so 
 
 ## 5. Docker
 
-The image binds to `0.0.0.0` inside its container. Publish it to host loopback for local learning:
+The image binds to `0.0.0.0` inside its container and runs as an unprivileged user. Publish it to host loopback for local learning:
 
 ```sh
 docker build -t tcp-server .

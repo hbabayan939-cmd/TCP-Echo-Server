@@ -5,6 +5,10 @@ set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
+if(NOT UNIX)
+    message(FATAL_ERROR "This project currently requires POSIX sockets (Linux or macOS).")
+endif()
+
 find_package(Threads REQUIRED)
 
 add_executable(tcp-server
@@ -17,9 +21,5 @@ add_executable(tcp-server
 target_include_directories(tcp-server PRIVATE include)
 target_link_libraries(tcp-server PRIVATE Threads::Threads)
 
-if(MSVC)
-    target_compile_options(tcp-server PRIVATE /W4)
-else()
-    target_compile_options(tcp-server PRIVATE -Wall -Wextra -Wpedantic)
-endif()
+target_compile_options(tcp-server PRIVATE -Wall -Wextra -Wpedantic)
 

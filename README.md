@@ -22,7 +22,8 @@ This project accepts TCP connections and sends each client’s bytes back to tha
 ## Features
 
 - C++17 implementation with a CMake build
-- Bounded worker pool and pending-connection queue
+- Bounded worker pool, pending queue, and configurable total connection limit
+- Non-root Docker runtime
 - Localhost binding by default
 - Per-operation idle timeout, hard connection lifetime, and per-client byte limit
 - Graceful stop on Ctrl+C or SIGTERM
@@ -56,7 +57,7 @@ Type a line; the server echoes the bytes it receives. Stop the server with Ctrl+
 | --- | --- |
 | `src/app/`, `include/tcp_creator/app/` | Command-line options and help |
 | `include/tcp_creator/config/` | Defaults and server settings |
-| `src/net/`, `include/tcp_creator/net/` | Listener, bounded queue, and worker lifecycle |
+| `src/net/`, `include/tcp_creator/net/` | Listener, bounded queue, connection admission, and worker lifecycle |
 | `src/protocol/`, `include/tcp_creator/protocol/` | Echo behavior over a TCP byte stream |
 
 ## Security boundary
