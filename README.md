@@ -1,6 +1,4 @@
-<div align="center">
-
-# TCP Server Creator
+# TCP Echo Server
 
 **A small, modular C++17 TCP echo server for learning sockets, protocols, and server design.**
 
